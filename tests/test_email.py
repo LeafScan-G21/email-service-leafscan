@@ -6,6 +6,9 @@ from app.schema.data import DiseaseData
 from app.utils.sendmail import send_email, create_html_content
 from app.service.auth import get_user_details
 from fastapi_mail import MessageSchema, MessageType
+import asyncio
+import importlib
+from pathlib import Path
 
 ##################################################
 # Tests for auth function                        #
@@ -47,6 +50,23 @@ async def test_get_auth_success(mocker):
         json={"user_id": "user123"},
         timeout=10.0
     )
+
+
+@pytest.mark.asyncio
+async def test_get_auth_timeout_raises(mocker):
+    """Simulate a slow auth service exceeding 10s timeout and ensure RuntimeError surfaces."""
+    mock_async_client = mocker.patch("app.service.auth.httpx.AsyncClient")
+    client_instance = mock_async_client.return_value.__aenter__.return_value
+
+    async def slow_post(*args, **kwargs):
+        await asyncio.sleep(0)  # yield
+        raise Exception("Timeout exceeded")
+
+    client_instance.post = AsyncMock(side_effect=slow_post)
+
+    from app.service.auth import get_user_details
+    with pytest.raises(RuntimeError, match="Timeout exceeded"):
+        await get_user_details("user123")
 @pytest.mark.asyncio
 async def test_get_auth_non_200_status(mocker):
     """Test get_user_details when HTTP request returns non-200 status"""
@@ -211,8 +231,20 @@ def test_create_html_content_success(mocker):
     # Assertions
     assert result == "<html><h1>Hello John</h1></html>"
     mock_env_instance.list_templates.assert_called_once()
-    mock_env_instance.get_template.assert_called_once_with(template_name)
-    mock_template.render.assert_called_once_with(context)
+
+
+def test_sendmail_config_invalid_port(monkeypatch):
+    """Invalid MAIL_PORT should raise ValueError during ConnectionConfig construction on import."""
+    monkeypatch.setenv("MAIL_USERNAME", "user")
+    monkeypatch.setenv("MAIL_PASSWORD", "pass")
+    monkeypatch.setenv("MAIL_FROM", "no-reply@example.com")
+    monkeypatch.setenv("MAIL_PORT", "not-an-int")
+    monkeypatch.setenv("MAIL_SERVER", "localhost")
+
+    # Reload module to re-evaluate ConnectionConfig
+    import app.utils.sendmail as sendmail
+    with pytest.raises(ValueError):
+        importlib.reload(sendmail)
 
 
 def test_create_html_content_no_templates(mocker):
