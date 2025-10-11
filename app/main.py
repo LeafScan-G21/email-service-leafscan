@@ -13,6 +13,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.head("/")
+async def head_response():
+    return {"message": "Service running", "data": None, "error": None}
 
 @app.get("/health")
 async def health_check():
@@ -25,3 +28,10 @@ async def send_comment_update(email: CommentEmailSchema, background_tasks: Backg
 @app.post("/send/prediction-update")
 async def send_prediction_update(email: PredictionEmailSchema, background_tasks: BackgroundTasks, response:Response):
     return await send_prediction_email(email, background_tasks)
+
+if __name__ == "__main__":
+    import os
+    import uvicorn
+    port = int(os.getenv("PORT", "8000"))
+    # Bind on 0.0.0.0 so it is reachable in containers and remote hosts if needed
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port)
